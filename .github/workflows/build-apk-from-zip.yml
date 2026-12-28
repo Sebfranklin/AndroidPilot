@@ -19,7 +19,7 @@ jobs:
   build:
     name: Build Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -40,10 +40,20 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Install Android SDK packages
+      - name: Install Android SDK 36
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "platforms;android-37" "build-tools;36.0.0"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$SDKMANAGER" --licenses </dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Configure available compile SDK
+        working-directory: source/airpilot
+        run: |
+          # The uploaded project requests API 37, which is not currently
+          # published in the runner's Android SDK repository. Build against
+          # API 36; the app's targetSdk remains unchanged.
+          sed -i 's/compileSdk = 37/compileSdk = 36/' app/build.gradle.kts
+          grep -q 'compileSdk = 36' app/build.gradle.kts
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
