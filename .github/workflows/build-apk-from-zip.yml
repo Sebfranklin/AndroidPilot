@@ -62,8 +62,8 @@ jobs:
                 val hasAnyKey = cfg.hasUsableConfig() || connected.isNotEmpty()
                 val connected = store.connectedProviders()'''
           new = '''        val hasLiveKey = cfg.effectiveGeminiLiveKey().isNotBlank()
-                val connected = store.connectedProviders()
-                val hasAnyKey = cfg.hasUsableConfig() || connected.isNotEmpty()'''
+        val connected = store.connectedProviders()
+        val hasAnyKey = cfg.hasUsableConfig() || connected.isNotEmpty()'''
           if old not in s:
               raise SystemExit("Expected connected-provider declaration block not found; stopping safely.")
           p.write_text(s.replace(old, new, 1))
