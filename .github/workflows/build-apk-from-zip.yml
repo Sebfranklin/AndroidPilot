@@ -46,14 +46,28 @@ jobs:
           "$SDKMANAGER" --licenses </dev/null || true
           "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Configure available compile SDK
+      - name: Apply CI compatibility fixes
         working-directory: source/airpilot
         run: |
-          # The uploaded project requests API 37, which is not currently
-          # published in the runner's Android SDK repository. Build against
-          # API 36; the app's targetSdk remains unchanged.
+          # Android API 37 is not published in this runner's SDK repository.
           sed -i 's/compileSdk = 37/compileSdk = 36/' app/build.gradle.kts
-          grep -q 'compileSdk = 36' app/build.gradle.kts
+          # Core 1.20.0 requires compileSdk 37; use the API-36-compatible release.
+          sed -i 's/androidx.core:core:1.20.0/androidx.core:core:1.16.0/' app/build.gradle.kts
+          # Fix declaration order: connected was read before it was declared.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/src/main/java/io/airpilot/android/ui/MainActivity.kt")
+          s = p.read_text()
+          old = '''        val hasLiveKey = cfg.effectiveGeminiLiveKey().isNotBlank()
+                val hasAnyKey = cfg.hasUsableConfig() || connected.isNotEmpty()
+                val connected = store.connectedProviders()'''
+          new = '''        val hasLiveKey = cfg.effectiveGeminiLiveKey().isNotBlank()
+                val connected = store.connectedProviders()
+                val hasAnyKey = cfg.hasUsableConfig() || connected.isNotEmpty()'''
+          if old not in s:
+              raise SystemExit("Expected connected-provider declaration block not found; stopping safely.")
+          p.write_text(s.replace(old, new, 1))
+          PY
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
