@@ -11,10 +11,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: airpilot-apk-build-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     name: Build Android APK
@@ -27,14 +23,12 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Extract AirPilot source
+      - name: Extract source
         run: |
-          test -f AirPilot-complete-source-fixed.zip
           unzip -q AirPilot-complete-source-fixed.zip -d source
           test -f source/airpilot/gradlew
-          test -f source/airpilot/app/build.gradle.kts
 
-      - name: Set up Java 21
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -46,46 +40,35 @@ jobs:
           "$SDKMANAGER" --licenses </dev/null || true
           "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Apply CI compatibility fixes
+      - name: Apply compatibility fixes
         working-directory: source/airpilot
         run: |
-          # Android API 37 is not published in this runner's SDK repository.
           sed -i 's/compileSdk = 37/compileSdk = 36/' app/build.gradle.kts
-          # Core 1.20.0 requires compileSdk 37; use the API-36-compatible release.
           sed -i 's/androidx.core:core:1.20.0/androidx.core:core:1.16.0/' app/build.gradle.kts
-          # Fix declaration order: connected was read before it was declared.
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("app/src/main/java/io/airpilot/android/ui/MainActivity.kt")
-          s = p.read_text()
-          old = '''        val hasLiveKey = cfg.effectiveGeminiLiveKey().isNotBlank()
-                val hasAnyKey = cfg.hasUsableConfig() || connected.isNotEmpty()
-                val connected = store.connectedProviders()'''
-          new = '''        val hasLiveKey = cfg.effectiveGeminiLiveKey().isNotBlank()
-        val connected = store.connectedProviders()
-        val hasAnyKey = cfg.hasUsableConfig() || connected.isNotEmpty()'''
-          if old not in s:
-              raise SystemExit("Expected connected-provider declaration block not found; stopping safely.")
-          p.write_text(s.replace(old, new, 1))
-          PY
+          FILE="app/src/main/java/io/airpilot/android/ui/MainActivity.kt"
+          sed -i '/val hasAnyKey = cfg.hasUsableConfig() || connected.isNotEmpty()/d' "$FILE"
+          sed -i '/val connected = store.connectedProviders()/d' "$FILE"
+          sed -i '/val hasLiveKey = cfg.effectiveGeminiLiveKey().isNotBlank()/a\        val connected = store.connectedProviders()\n        val hasAnyKey = cfg.hasUsableConfig() || connected.isNotEmpty()' "$FILE"
+          grep -q 'val connected = store.connectedProviders()' "$FILE"
+          grep -q 'val hasAnyKey = cfg.hasUsableConfig() || connected.isNotEmpty()' "$FILE"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK
+      - name: Build APK
         working-directory: source/airpilot
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon assembleDebug
 
-      - name: Rename APK and create checksum
+      - name: Prepare APK
         working-directory: source/airpilot
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/AirPilot-debug.apk
           cd app/build/outputs/apk/debug
           sha256sum AirPilot-debug.apk > AirPilot-debug.apk.sha256
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: AirPilot-debug-apk
